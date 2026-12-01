@@ -10,15 +10,21 @@ function Protected({ children, authReady }) {
   return getToken() ? children : <Navigate to="/login" replace />;
 }
 
-function Shell({ user, onLogout, recentChannelIds, children }) {
+function Shell({ user, onLogout, recentChannelIds, recentSearches, onRecordSearch, children }) {
   const [channels, setChannels] = useState([]);
   const [channelsError, setChannelsError] = useState('');
   const [channelSearch, setChannelSearch] = useState('');
   const [globalSearch, setGlobalSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showRecent, setShowRecent] = useState(false);
+  const [showRecentMenu, setShowRecentMenu] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [notice, setNotice] = useState('');
   const globalSearchRef = useRef(null);
+  const recentMenuRef = useRef(null);
+  const recentButtonRef = useRef(null);
+  const moreMenuRef = useRef(null);
+  const moreButtonRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -35,17 +41,95 @@ function Shell({ user, onLogout, recentChannelIds, children }) {
 
   function notify(message) {
     setShowRecent(false);
+    setShowRecentMenu(false);
     setNotice(message);
   }
 
   function toggleRecent() {
     setNotice('');
+    setShowRecentMenu(false);
     setShowRecent((current) => !current);
   }
 
   function focusGlobalSearch() {
     globalSearchRef.current?.focus();
   }
+
+  function applyRecentSearch(query) {
+    setGlobalSearch(query);
+    setChannelSearch(query);
+    setShowRecentMenu(false);
+    setShowRecent(false);
+    setNotice('');
+    focusGlobalSearch();
+  }
+
+  function handleMoreAction(action) {
+    setShowMoreMenu(false);
+    if (action === 'home') {
+      navigate('/');
+      return;
+    }
+
+    setGlobalSearch('');
+    focusGlobalSearch();
+    if (action === 'direct-messages') {
+      notify('Los mensajes directos aún no están disponibles. Puedes buscar canales o filtrar los mensajes del canal abierto.');
+    } else {
+      notify('La app aún no almacena archivos compartidos. Puedes buscar referencias en los mensajes.');
+    }
+  }
+
+  useEffect(() => {
+    if (!showMoreMenu) return undefined;
+    function closeOnOutsideClick(event) {
+      if (!moreMenuRef.current?.contains(event.target)) setShowMoreMenu(false);
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setShowMoreMenu(false);
+        moreButtonRef.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [showMoreMenu]);
+
+  useEffect(() => {
+    if (!showRecentMenu) return undefined;
+    function closeOnOutsideClick(event) {
+      if (!recentMenuRef.current?.contains(event.target)) setShowRecentMenu(false);
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setShowRecentMenu(false);
+        recentButtonRef.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [showRecentMenu]);
+
+  useEffect(() => {
+    function handleShortcut(event) {
+      if (!event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey) return;
+      const actions = { '1': 'home', '2': 'direct-messages', '3': 'files' };
+      const action = actions[event.key];
+      if (!action) return;
+      event.preventDefault();
+      handleMoreAction(action);
+    }
+    document.addEventListener('keydown', handleShortcut);
+    return () => document.removeEventListener('keydown', handleShortcut);
+  }, [navigate]);
 
   const visibleChannels = channels.filter((channel) =>
     channel.name.toLowerCase().includes(channelSearch.toLowerCase())
@@ -81,6 +165,8 @@ function Shell({ user, onLogout, recentChannelIds, children }) {
               placeholder="Buscar en Slack"
               value={globalSearch}
               onChange={(event) => setGlobalSearch(event.target.value)}
+              onBlur={() => onRecordSearch(globalSearch)}
+              onKeyDown={(event) => { if (event.key === 'Enter') onRecordSearch(globalSearch); }}
             />
           </label>
           <div className="appbar-actions">
@@ -93,8 +179,100 @@ function Shell({ user, onLogout, recentChannelIds, children }) {
         <nav className="workspace-rail" aria-label="Navegación principal">
           <Link className="rail-workspace active" to="/channels" aria-label="Slack">S</Link>
           <Link className="rail-item selected" to="/channels" aria-label="Inicio">⌂</Link>
-          <button className="rail-item" type="button" aria-label="Actividad reciente" onClick={toggleRecent}>◷</button>
-          <button className="rail-item" type="button" aria-label="Más opciones" onClick={() => notify('No hay más opciones configuradas para el espacio de trabajo.')}>•••</button>
+          <div
+            className="workspace-recent-wrap"
+            ref={recentMenuRef}
+            onMouseEnter={() => setShowRecentMenu(true)}
+            onMouseLeave={() => setShowRecentMenu(false)}
+          >
+            <button
+              className="rail-item"
+              type="button"
+              aria-label="Reciente"
+              aria-haspopup="menu"
+              aria-expanded={showRecentMenu}
+              aria-controls="workspace-recent-menu"
+              ref={recentButtonRef}
+              onClick={() => setShowRecentMenu(true)}
+            >◷</button>
+            {showRecentMenu && (
+              <div className="workspace-recent-popover" id="workspace-recent-menu" role="menu" aria-label="Reciente">
+                <h2>Reciente</h2>
+                {recentChannels.length === 0 && recentSearches.length === 0 && (
+                  <p className="workspace-recent-empty">Todavía no hay canales ni búsquedas recientes.</p>
+                )}
+                {recentChannels.length > 0 && (
+                  <section className="workspace-recent-section" aria-label="Canales recientes">
+                    <h3>Canales</h3>
+                    {recentChannels.map((channel) => (
+                      <Link
+                        key={channel._id}
+                        to={`/channels/${channel._id}`}
+                        role="menuitem"
+                        onClick={() => {
+                          setShowRecentMenu(false);
+                          setShowRecent(false);
+                          setGlobalSearch('');
+                          setChannelSearch('');
+                        }}
+                      >
+                        <span className="workspace-recent-icon" aria-hidden="true">#</span>
+                        <span>{channel.name}</span>
+                      </Link>
+                    ))}
+                  </section>
+                )}
+                {recentSearches.length > 0 && (
+                  <section className="workspace-recent-section" aria-label="Búsquedas recientes">
+                    <h3>Búsquedas</h3>
+                    {recentSearches.map((query) => (
+                      <button key={query} type="button" role="menuitem" onClick={() => applyRecentSearch(query)}>
+                        <span className="workspace-recent-icon" aria-hidden="true">⌕</span>
+                        <span>{query}</span>
+                      </button>
+                    ))}
+                  </section>
+                )}
+              </div>
+            )}
+          </div>
+          <div
+            className="workspace-more-wrap"
+            ref={moreMenuRef}
+            onMouseEnter={() => setShowMoreMenu(true)}
+            onMouseLeave={() => setShowMoreMenu(false)}
+          >
+            <button
+              className="rail-item"
+              type="button"
+              aria-label="Más"
+              aria-haspopup="menu"
+              aria-expanded={showMoreMenu}
+              aria-controls="workspace-more-menu"
+              ref={moreButtonRef}
+              onClick={() => setShowMoreMenu(true)}
+            >•••</button>
+            {showMoreMenu && (
+              <div className="workspace-more-popover" id="workspace-more-menu" role="menu" aria-label="Más">
+                <h2>Más</h2>
+                <button type="button" role="menuitem" onClick={() => handleMoreAction('home')}>
+                  <span className="workspace-more-icon" aria-hidden="true">⌂</span>
+                  <span className="workspace-more-copy"><strong>Inicio</strong><small>Vuelve a tus espacios de trabajo</small></span>
+                  <kbd>Ctrl+Alt+1</kbd>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleMoreAction('direct-messages')}>
+                  <span className="workspace-more-icon" aria-hidden="true">✉</span>
+                  <span className="workspace-more-copy"><strong>Mensajes directos</strong><small>Busca canales y mensajes</small></span>
+                  <kbd>Ctrl+Alt+2</kbd>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleMoreAction('files')}>
+                  <span className="workspace-more-icon" aria-hidden="true">▧</span>
+                  <span className="workspace-more-copy"><strong>Archivos</strong><small>Busca referencias en mensajes</small></span>
+                  <kbd>Ctrl+Alt+3</kbd>
+                </button>
+              </div>
+            )}
+          </div>
           <span className="rail-spacer" />
           <Link className="rail-item rail-add" to="/channels" aria-label="Crear canal">+</Link>
           <button className="rail-item" type="button" aria-label="Preferencias" onClick={() => notify('Las preferencias todavía no están disponibles en esta versión.')}>⚙</button>
@@ -113,7 +291,13 @@ function Shell({ user, onLogout, recentChannelIds, children }) {
           </section>
           <label className="conversation-search">
             <span aria-hidden="true">⌕</span>
-            <input value={channelSearch} onChange={(event) => setChannelSearch(event.target.value)} placeholder="Buscar una conversación..." />
+            <input
+              value={channelSearch}
+              onChange={(event) => setChannelSearch(event.target.value)}
+              onBlur={() => onRecordSearch(channelSearch)}
+              onKeyDown={(event) => { if (event.key === 'Enter') onRecordSearch(channelSearch); }}
+              placeholder="Buscar una conversación..."
+            />
           </label>
           <div className="sidebar-section-heading">
             <span>Canales</span>
@@ -227,7 +411,9 @@ function AuthPage({ mode, onAuthenticated }) {
 function VerifyPage() {
   const [message, setMessage] = useState('Verificando tu correo…');
   const [failed, setFailed] = useState(false);
+  const [verified, setVerified] = useState(false);
   const started = useRef(false);
+  const navigate = useNavigate();
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -238,9 +424,17 @@ function VerifyPage() {
       return;
     }
     api(`/auth/verify-email?token=${encodeURIComponent(token)}`)
-      .then((result) => setMessage(result.message))
+      .then((result) => {
+        setMessage(result.message);
+        setVerified(true);
+      })
       .catch((error) => { setFailed(true); setMessage(error.message); });
   }, []);
+  useEffect(() => {
+    if (!verified) return undefined;
+    const redirectTimer = window.setTimeout(() => navigate('/login', { replace: true }), 1800);
+    return () => window.clearTimeout(redirectTimer);
+  }, [verified, navigate]);
   return <main className="auth-page"><section className="auth-card"><Link className="brand auth-brand" to="/login"><span className="brand-mark">S</span> Slack</Link><h1>{failed ? 'No se pudo verificar' : 'Verificación de correo'}</h1><p className={failed ? 'notice error' : 'notice success'}>{message}</p><Link className="button button-primary full" to="/login">Ir a iniciar sesión</Link></section></main>;
 }
 
@@ -492,6 +686,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [recentChannelIds, setRecentChannelIds] = useState([]);
+  const [recentSearches, setRecentSearches] = useState([]);
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
@@ -513,6 +708,15 @@ export default function App() {
       })
       .finally(() => setAuthReady(true));
   }, []);
+  function rememberSearch(query) {
+    const search = query.trim();
+    if (search.length < 2) return;
+    setRecentSearches((current) => [
+      search,
+      ...current.filter((item) => item.toLowerCase() !== search.toLowerCase())
+    ].slice(0, 5));
+  }
+
   function logout() {
     clearToken();
     setUser(null);
@@ -524,8 +728,8 @@ export default function App() {
     <Route path="/register" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
     <Route path="/verify-email" element={<VerifyPage />} />
     <Route path="/" element={<Protected authReady={authReady}><WorkspaceHome user={user} onOpenWorkspace={() => navigate('/channels')} /></Protected>} />
-    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds}><ChannelsPage user={user} /></Shell></Protected>} />
-    <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds}><ChannelPage user={user} /></Shell></Protected>} />
+    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelsPage user={user} /></Shell></Protected>} />
+    <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelPage user={user} /></Shell></Protected>} />
     <Route path="*" element={<Navigate to={getToken() ? '/' : '/login'} replace />} />
   </Routes>;
 }
