@@ -186,7 +186,7 @@ function VerifyPage() {
   return <main className="auth-page"><section className="auth-card"><Link className="brand auth-brand" to="/login"><span className="brand-mark">S</span> Slack</Link><h1>{failed ? 'No se pudo verificar' : 'Verificación de correo'}</h1><p className={failed ? 'notice error' : 'notice success'}>{message}</p><Link className="button button-primary full" to="/login">Ir a iniciar sesión</Link></section></main>;
 }
 
-function ChannelsPage() {
+function ChannelsPage({ user }) {
   const { channels, refreshChannels, channelsError } = useContext(WorkspaceContext);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -378,7 +378,7 @@ export default function App() {
     <Route path="/login" element={user ? <Navigate to="/channels" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
     <Route path="/register" element={user ? <Navigate to="/channels" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
     <Route path="/verify-email" element={<VerifyPage />} />
-    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout}><ChannelsPage /></Shell></Protected>} />
+    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout}><ChannelsPage user={user} /></Shell></Protected>} />
     <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout}><ChannelPage user={user} /></Shell></Protected>} />
     <Route path="*" element={<Navigate to={getToken() ? '/channels' : '/login'} replace />} />
   </Routes>;
