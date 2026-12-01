@@ -10,12 +10,17 @@ function Protected({ children, authReady }) {
   return getToken() ? children : <Navigate to="/login" replace />;
 }
 
-function Shell({ user, onLogout, children }) {
+function Shell({ user, onLogout, recentChannelIds, children }) {
   const [channels, setChannels] = useState([]);
   const [channelsError, setChannelsError] = useState('');
   const [channelSearch, setChannelSearch] = useState('');
+  const [globalSearch, setGlobalSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showRecent, setShowRecent] = useState(false);
+  const [notice, setNotice] = useState('');
+  const globalSearchRef = useRef(null);
   const location = useLocation();
+  const navigate = useNavigate();
 
   const refreshChannels = useCallback(async () => {
     const result = await api('/channels');
@@ -28,28 +33,59 @@ function Shell({ user, onLogout, children }) {
     refreshChannels().catch((error) => setChannelsError(error.message));
   }, [refreshChannels]);
 
+  function notify(message) {
+    setShowRecent(false);
+    setNotice(message);
+  }
+
+  function toggleRecent() {
+    setNotice('');
+    setShowRecent((current) => !current);
+  }
+
+  function focusGlobalSearch() {
+    globalSearchRef.current?.focus();
+  }
+
   const visibleChannels = channels.filter((channel) =>
     channel.name.toLowerCase().includes(channelSearch.toLowerCase())
   );
   const activeChannelId = location.pathname.split('/')[2];
+  const recentChannels = recentChannelIds
+    .map((id) => channels.find((channel) => channel._id === id))
+    .filter(Boolean);
 
   return (
-    <WorkspaceContext.Provider value={{ channels, refreshChannels, channelsError }}>
+    <WorkspaceContext.Provider value={{
+      channels,
+      refreshChannels,
+      channelsError,
+      globalSearch,
+      setGlobalSearch,
+      notify,
+      focusGlobalSearch
+    }}>
       <div className="workspace-shell">
         <header className="appbar">
           <button className="mobile-menu" type="button" aria-label="Abrir navegación" onClick={() => setSidebarOpen(true)}>☰</button>
           <div className="history-controls">
-            <button type="button" aria-label="Atrás" onClick={() => window.history.back()}>‹</button>
-            <button type="button" aria-label="Adelante" onClick={() => window.history.forward()}>›</button>
-            <button type="button" aria-label="Actividad reciente">◷</button>
+            <button type="button" aria-label="Atrás" onClick={() => navigate(-1)}>‹</button>
+            <button type="button" aria-label="Adelante" onClick={() => navigate(1)}>›</button>
+            <button type="button" aria-label="Vistas recientes" onClick={toggleRecent}>◷</button>
           </div>
           <label className="global-search">
             <span aria-hidden="true">⌕</span>
-            <input aria-label="Buscar en Slack" placeholder="Buscar en Slack" />
+            <input
+              ref={globalSearchRef}
+              aria-label="Buscar en Slack"
+              placeholder="Buscar en Slack"
+              value={globalSearch}
+              onChange={(event) => setGlobalSearch(event.target.value)}
+            />
           </label>
           <div className="appbar-actions">
-            <button type="button" className="help-button" aria-label="Ayuda">?</button>
-            <button type="button" className="profile-button" aria-label={`Cuenta de ${user?.name || 'usuario'}`}>
+            <button type="button" className="help-button" aria-label="Ayuda" onClick={() => notify('La ayuda todavía no está disponible en esta versión.')}>?</button>
+            <button type="button" className="profile-button" aria-label={`Cuenta de ${user?.name || 'usuario'}`} onClick={() => notify(`Sesión iniciada como ${user?.name || 'usuario'}.`)}>
               <span className="profile-avatar">{user?.name?.slice(0, 1).toUpperCase() || 'S'}</span>
             </button>
           </div>
@@ -57,18 +93,18 @@ function Shell({ user, onLogout, children }) {
         <nav className="workspace-rail" aria-label="Navegación principal">
           <Link className="rail-workspace active" to="/channels" aria-label="Slack">S</Link>
           <Link className="rail-item selected" to="/channels" aria-label="Inicio">⌂</Link>
-          <button className="rail-item" type="button" aria-label="Actividad">◷</button>
-          <button className="rail-item" type="button" aria-label="Más opciones">•••</button>
+          <button className="rail-item" type="button" aria-label="Actividad reciente" onClick={toggleRecent}>◷</button>
+          <button className="rail-item" type="button" aria-label="Más opciones" onClick={() => notify('No hay más opciones configuradas para el espacio de trabajo.')}>•••</button>
           <span className="rail-spacer" />
           <Link className="rail-item rail-add" to="/channels" aria-label="Crear canal">+</Link>
-          <button className="rail-item" type="button" aria-label="Preferencias">⚙</button>
+          <button className="rail-item" type="button" aria-label="Preferencias" onClick={() => notify('Las preferencias todavía no están disponibles en esta versión.')}>⚙</button>
         </nav>
         <aside className={`workspace-sidebar${sidebarOpen ? ' is-open' : ''}`}>
           <header className="workspace-heading">
             <Link to="/channels" className="workspace-name" onClick={() => setSidebarOpen(false)}>
               <span>Mi espacio de trabajo</span><span className="workspace-chevron">⌄</span>
             </Link>
-            <button type="button" className="sidebar-icon-button" aria-label="Preferencias del espacio">⚙</button>
+            <button type="button" className="sidebar-icon-button" aria-label="Preferencias del espacio" onClick={() => notify('Las preferencias del espacio todavía no están disponibles en esta versión.')}>⚙</button>
           </header>
           <section className="workspace-promo">
             <span className="promo-icon" aria-hidden="true">✦</span>
@@ -90,7 +126,7 @@ function Shell({ user, onLogout, children }) {
                 key={channel._id}
                 to={`/channels/${channel._id}`}
                 className={`sidebar-channel${activeChannelId === channel._id ? ' active' : ''}`}
-                onClick={() => setSidebarOpen(false)}
+                onClick={() => { setSidebarOpen(false); setGlobalSearch(''); }}
               >
                 <span className="sidebar-channel-hash">#</span>{channel.name}
               </Link>
@@ -109,7 +145,29 @@ function Shell({ user, onLogout, children }) {
           </footer>
         </aside>
         {sidebarOpen && <button className="sidebar-backdrop" type="button" aria-label="Cerrar navegación" onClick={() => setSidebarOpen(false)} />}
-        <main className="workspace-main">{children}</main>
+        <div className="workspace-main">
+          {showRecent && (
+            <div className="notice success" role="status">
+              <strong>Vistas recientes</strong>
+              {recentChannels.length > 0 ? (
+                <nav aria-label="Canales recientes">
+                  {recentChannels.map((channel) => (
+                    <Link
+                      className="sidebar-channel"
+                      key={channel._id}
+                      to={`/channels/${channel._id}`}
+                      onClick={() => setShowRecent(false)}
+                    >
+                      <span className="sidebar-channel-hash">#</span>{channel.name}
+                    </Link>
+                  ))}
+                </nav>
+              ) : <p>Aún no visitaste ningún canal.</p>}
+            </div>
+          )}
+          {notice && <div className="notice success" role="status">{notice} <button type="button" aria-label="Cerrar aviso" onClick={() => setNotice('')}>×</button></div>}
+          {children}
+        </div>
       </div>
     </WorkspaceContext.Provider>
   );
@@ -136,7 +194,7 @@ function AuthPage({ mode, onAuthenticated }) {
         const result = await api('/auth/login', { method: 'POST', body: JSON.stringify(form) });
         setToken(result.token);
         onAuthenticated(result.user);
-        navigate('/channels');
+        navigate('/');
       }
     } catch (e) {
       setError(e.message);
@@ -187,11 +245,15 @@ function VerifyPage() {
 }
 
 function ChannelsPage({ user }) {
-  const { channels, refreshChannels, channelsError } = useContext(WorkspaceContext);
+  const { channels, refreshChannels, channelsError, globalSearch, setGlobalSearch } = useContext(WorkspaceContext);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: '', description: '' });
   const [busy, setBusy] = useState(false);
+  const searchTerm = globalSearch.trim().toLowerCase();
+  const visibleChannels = channels.filter((channel) =>
+    `${channel.name} ${channel.description || ''}`.toLowerCase().includes(searchTerm)
+  );
 
   async function save(event) {
     event.preventDefault();
@@ -240,10 +302,11 @@ function ChannelsPage({ user }) {
       </section>
       <section className="channel-section"><div className="section-title"><h2>Todos los canales</h2><span className="count">{channels.length}</span></div>
         {channels.length === 0 ? <div className="empty-state"><div className="empty-icon">#</div><h3>Aún no hay canales</h3><p>Crea el primero para comenzar a conversar.</p></div> :
-          <div className="channel-list">{channels.map((channel) => <article className="channel-card" key={channel._id}>
-            <Link to={`/channels/${channel._id}`} className="channel-main"><span className="channel-hash">#</span><span><strong>{channel.name}</strong><small>{channel.description || 'Sin descripción'} · creado por {channel.createdBy?.name || 'un miembro'}</small></span></Link>
-            <div className="channel-tools"><Link className="button button-quiet" to={`/channels/${channel._id}`}>Abrir</Link>{String(channel.createdBy?._id) === String(user?.id) && <><button className="icon-button" aria-label={`Editar ${channel.name}`} onClick={() => startEdit(channel)}>Editar</button><button className="icon-button danger-text" aria-label={`Eliminar ${channel.name}`} onClick={() => remove(channel)}>Eliminar</button></>}</div>
-          </article>)}</div>}
+          visibleChannels.length === 0 ? <p className="muted">No hay canales que coincidan con “{globalSearch}”.</p> :
+            <div className="channel-list">{visibleChannels.map((channel) => <article className="channel-card" key={channel._id}>
+              <Link to={`/channels/${channel._id}`} className="channel-main" onClick={() => setGlobalSearch('')}><span className="channel-hash">#</span><span><strong>{channel.name}</strong><small>{channel.description || 'Sin descripción'} · creado por {channel.createdBy?.name || 'un miembro'}</small></span></Link>
+              <div className="channel-tools"><Link className="button button-quiet" to={`/channels/${channel._id}`} onClick={() => setGlobalSearch('')}>Abrir</Link>{String(channel.createdBy?._id) === String(user?.id) && <><button className="icon-button" aria-label={`Editar ${channel.name}`} onClick={() => startEdit(channel)}>Editar</button><button className="icon-button danger-text" aria-label={`Eliminar ${channel.name}`} onClick={() => remove(channel)}>Eliminar</button></>}</div>
+            </article>)}</div>}
       </section>
     </main>
   );
@@ -252,12 +315,18 @@ function ChannelsPage({ user }) {
 function ChannelPage({ user }) {
   const { channelId } = useParams();
   const navigate = useNavigate();
+  const { globalSearch, setGlobalSearch, notify, focusGlobalSearch } = useContext(WorkspaceContext);
   const [channel, setChannel] = useState(null);
   const [messages, setMessages] = useState([]);
   const [content, setContent] = useState('');
   const [editingId, setEditingId] = useState('');
   const [editingText, setEditingText] = useState('');
   const [error, setError] = useState('');
+  const [isFavorite, setIsFavorite] = useState(false);
+  const searchTerm = globalSearch.trim().toLowerCase();
+  const visibleMessages = messages.filter((message) =>
+    `${message.content} ${message.author?.name || ''}`.toLowerCase().includes(searchTerm)
+  );
 
   async function load() {
     try {
@@ -270,7 +339,7 @@ function ChannelPage({ user }) {
       setError('');
     } catch (e) { setError(e.message); }
   }
-  useEffect(() => { load(); }, [channelId]);
+  useEffect(() => { setIsFavorite(false); load(); }, [channelId]);
 
   async function send(event) {
     event.preventDefault();
@@ -300,17 +369,17 @@ function ChannelPage({ user }) {
     {error && <div className="notice error channel-error" role="alert">{error}</div>}
     {channel && <>
       <header className="channel-toolbar">
-        <button type="button" className="channel-star" aria-label="Marcar canal como favorito">☆</button>
+        <button type="button" className="channel-star" aria-label={isFavorite ? 'Quitar canal de favoritos' : 'Marcar canal como favorito'} aria-pressed={isFavorite} onClick={() => { setIsFavorite((current) => !current); notify(isFavorite ? 'Canal quitado de favoritos en esta sesión.' : 'Canal marcado como favorito en esta sesión.'); }}>{isFavorite ? '★' : '☆'}</button>
         <div className="channel-title-block">
           <h1><span>#</span>{channel.name}</h1>
           <p>{channel.description || 'Conversación del equipo'}</p>
         </div>
         <div className="channel-toolbar-actions">
-          <button type="button" className="invite-button"><span aria-hidden="true">♙</span>Invitar compañeros</button>
-          <button type="button" className="header-action"><span aria-hidden="true">♬</span><span className="desktop-action-label">Junta</span>⌄</button>
-          <button type="button" className="header-action notification-button" aria-label="Notificaciones">♧</button>
-          <button type="button" className="header-action" aria-label="Buscar en el canal">⌕</button>
-          <button type="button" className="header-action" aria-label="Más opciones">⋮</button>
+          <button type="button" className="invite-button" onClick={() => notify('Las invitaciones no están disponibles en esta versión.')}><span aria-hidden="true">♙</span>Invitar compañeros</button>
+          <button type="button" className="header-action" aria-label="Juntas" onClick={() => notify('Las juntas no están disponibles en esta versión.')}><span aria-hidden="true">♬</span><span className="desktop-action-label">Junta</span>⌄</button>
+          <button type="button" className="header-action notification-button" aria-label="Notificaciones" onClick={() => notify('Las notificaciones de canales no están configuradas.')}>♧</button>
+          <button type="button" className="header-action" aria-label="Buscar en el canal" onClick={focusGlobalSearch}>⌕</button>
+          <button type="button" className="header-action" aria-label="Más opciones" onClick={() => notify('No hay más opciones configuradas para este canal.')}>⋮</button>
         </div>
       </header>
       <nav className="channel-tabs" aria-label="Secciones del canal">
@@ -321,8 +390,9 @@ function ChannelPage({ user }) {
       <section className="conversation-panel">
         <div className="message-list" aria-live="polite">
           <div className="message-day-divider"><span>Hoy⌄</span></div>
-          {messages.length === 0 && <div className="empty-state compact"><div className="empty-icon">✦</div><h3>Inicia la conversación</h3><p>Escribe el primer mensaje en #{channel.name}.</p></div>}
-          {messages.map((message) => <article className="message" key={message._id}>
+          {messages.length === 0 && !searchTerm && <div className="empty-state compact"><div className="empty-icon">✦</div><h3>Inicia la conversación</h3><p>Escribe el primer mensaje en #{channel.name}.</p></div>}
+          {visibleMessages.length === 0 && searchTerm && <p className="muted">No hay mensajes que coincidan con “{globalSearch}”.</p>}
+          {visibleMessages.map((message) => <article className="message" key={message._id}>
             <div className="message-avatar">{message.author?.name?.slice(0, 1).toUpperCase()}</div>
             <div className="message-body"><div className="message-meta"><strong>{message.author?.name || 'Miembro'}</strong><time>{new Date(message.createdAt).toLocaleString()}</time></div>
               {editingId === message._id ? <div className="edit-message"><textarea value={editingText} maxLength="4000" onChange={(e) => setEditingText(e.target.value)} /><button type="button" className="button button-primary small" onClick={() => saveMessage(message._id)}>Guardar</button><button type="button" className="button button-quiet small" onClick={() => setEditingId('')}>Cancelar</button></div> : <p>{message.content}</p>}
@@ -351,10 +421,85 @@ function ChannelPage({ user }) {
   </main>;
 }
 
+function WorkspaceHome({ user, onOpenWorkspace }) {
+  const [notice, setNotice] = useState('');
+
+  return (
+    <main className="workspace-home">
+      <header className="workspace-home-hero">
+        <nav className="workspace-home-nav" aria-label="Navegación principal">
+          <Link className="workspace-home-brand" to="/" aria-label="Slack, inicio">
+            <span className="workspace-home-brand-mark" aria-hidden="true">✣</span>
+            <span>slack</span>
+          </Link>
+          <div className="workspace-home-nav-links">
+            <a href="#mis-espacios">Espacios</a>
+            <a href="#como-empezar">Cómo empezar</a>
+          </div>
+          <div className="workspace-home-nav-actions">
+            <button type="button" className="workspace-home-sales" onClick={() => setNotice('La atención comercial no está disponible en esta versión.')}>Hablar con ventas</button>
+            <button type="button" className="workspace-home-create" onClick={onOpenWorkspace}>Crear un nuevo espacio de trabajo</button>
+          </div>
+        </nav>
+        {notice && <p className="workspace-home-notice" role="status">{notice}</p>}
+        <div className="workspace-home-welcome">
+          <h1>¡Hola de nuevo!</h1>
+          <p>Elige un espacio de trabajo para comenzar.</p>
+          {user?.name && <span>Te damos la bienvenida, {user.name}.</span>}
+        </div>
+      </header>
+
+      <section className="workspace-home-content" id="mis-espacios">
+        <div className="workspace-home-grid">
+          <div className="workspace-home-list-column">
+            <h2 className="workspace-home-section-title"><span aria-hidden="true">▦</span> Mis espacios de trabajo</h2>
+            <section className="workspace-home-list-card" aria-label="Mis espacios de trabajo">
+              <div className="workspace-home-tab">Espacios de trabajo</div>
+              <div className="workspace-home-list-body">
+                <h3>Listo para iniciar</h3>
+                <button type="button" className="workspace-home-item" onClick={onOpenWorkspace}>
+                  <span className="workspace-home-item-mark" aria-hidden="true">S</span>
+                  <span className="workspace-home-item-copy">
+                    <strong>Mi espacio de trabajo</strong>
+                    <small>Canales y conversaciones del equipo</small>
+                  </span>
+                  <span className="workspace-home-item-arrow" aria-hidden="true">→</span>
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <aside className="workspace-home-side-column" id="como-empezar">
+            <h2 className="workspace-home-section-title"><span className="workspace-home-side-icon" aria-hidden="true">✦</span> Tu espacio de trabajo</h2>
+            <article className="workspace-home-side-card">
+              <h3>Todo tu equipo, en un lugar.</h3>
+              <p>Retoma tus conversaciones y organiza el trabajo en canales.</p>
+              <button type="button" onClick={onOpenWorkspace}>Abrir espacio de trabajo</button>
+            </article>
+            <article className="workspace-home-side-card workspace-home-side-card-secondary">
+              <h3>¿Por dónde empezar?</h3>
+              <p>Explora los canales disponibles o crea uno para comenzar una conversación.</p>
+              <button type="button" onClick={onOpenWorkspace}>Explorar canales</button>
+            </article>
+          </aside>
+        </div>
+      </section>
+    </main>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [recentChannelIds, setRecentChannelIds] = useState([]);
+  const location = useLocation();
   const navigate = useNavigate();
+  useEffect(() => {
+    const channelId = location.pathname.match(/^\/channels\/([^/]+)/)?.[1];
+    if (!channelId) return;
+    setRecentChannelIds((current) => [channelId, ...current.filter((id) => id !== channelId)].slice(0, 5));
+  }, [location.pathname]);
+
   useEffect(() => {
     if (!getToken()) {
       setAuthReady(true);
@@ -375,11 +520,12 @@ export default function App() {
   }
 
   return <Routes>
-    <Route path="/login" element={user ? <Navigate to="/channels" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
-    <Route path="/register" element={user ? <Navigate to="/channels" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
+    <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
+    <Route path="/register" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
     <Route path="/verify-email" element={<VerifyPage />} />
-    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout}><ChannelsPage user={user} /></Shell></Protected>} />
-    <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout}><ChannelPage user={user} /></Shell></Protected>} />
-    <Route path="*" element={<Navigate to={getToken() ? '/channels' : '/login'} replace />} />
+    <Route path="/" element={<Protected authReady={authReady}><WorkspaceHome user={user} onOpenWorkspace={() => navigate('/channels')} /></Protected>} />
+    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds}><ChannelsPage user={user} /></Shell></Protected>} />
+    <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds}><ChannelPage user={user} /></Shell></Protected>} />
+    <Route path="*" element={<Navigate to={getToken() ? '/' : '/login'} replace />} />
   </Routes>;
 }
