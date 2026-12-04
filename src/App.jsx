@@ -1,16 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from './api.js';
-import { clearToken, getToken, setToken } from './authStorage.js';
+import { clearToken, getToken, getWorkspaceId, setToken, setWorkspaceId } from './authStorage.js';
 
 const WorkspaceContext = createContext(null);
 
-function Protected({ children, authReady }) {
+function Protected({ children, authReady, workspacesReady, workspaceError, activeWorkspaceId }) {
   if (!authReady) return <main className="auth-page" role="status">Verificando sesión…</main>;
-  return getToken() ? children : <Navigate to="/login" replace />;
+  if (!getToken()) return <Navigate to="/login" replace />;
+  if (!workspacesReady) return <main className="auth-page" role="status">Cargando espacios de trabajo…</main>;
+  if (!activeWorkspaceId) return <main className="auth-page"><p className="notice error" role="alert">{workspaceError || 'No se pudo cargar ningún espacio de trabajo.'}</p></main>;
+  return children;
 }
 
-function Shell({ user, onLogout, recentChannelIds, recentSearches, onRecordSearch, children }) {
+function Shell({ user, workspace, onLogout, recentChannelIds, recentSearches, onRecordSearch, children }) {
   const [channels, setChannels] = useState([]);
   const [channelsError, setChannelsError] = useState('');
   const [channelSearch, setChannelSearch] = useState('');
@@ -29,11 +32,11 @@ function Shell({ user, onLogout, recentChannelIds, recentSearches, onRecordSearc
   const navigate = useNavigate();
 
   const refreshChannels = useCallback(async () => {
-    const result = await api('/channels');
+    const result = await api('/channels', { workspaceId: workspace?._id });
     setChannels(result.channels);
     setChannelsError('');
     return result.channels;
-  }, []);
+  }, [workspace?._id]);
 
   useEffect(() => {
     refreshChannels().catch((error) => setChannelsError(error.message));
@@ -146,6 +149,7 @@ function Shell({ user, onLogout, recentChannelIds, recentSearches, onRecordSearc
       channelsError,
       globalSearch,
       setGlobalSearch,
+      workspace,
       notify,
       focusGlobalSearch
     }}>
@@ -279,8 +283,8 @@ function Shell({ user, onLogout, recentChannelIds, recentSearches, onRecordSearc
         </nav>
         <aside className={`workspace-sidebar${sidebarOpen ? ' is-open' : ''}`}>
           <header className="workspace-heading">
-            <Link to="/channels" className="workspace-name" onClick={() => setSidebarOpen(false)}>
-              <span>Mi espacio de trabajo</span><span className="workspace-chevron">⌄</span>
+            <Link to="/" className="workspace-name" onClick={() => setSidebarOpen(false)}>
+              <span>{workspace?.name || 'Espacio de trabajo'}</span><span className="workspace-chevron">⌄</span>
             </Link>
             <button type="button" className="sidebar-icon-button" aria-label="Preferencias del espacio" onClick={() => notify('Las preferencias del espacio todavía no están disponibles en esta versión.')}>⚙</button>
           </header>
@@ -439,7 +443,7 @@ function VerifyPage() {
 }
 
 function ChannelsPage({ user }) {
-  const { channels, refreshChannels, channelsError, globalSearch, setGlobalSearch } = useContext(WorkspaceContext);
+  const { channels, refreshChannels, channelsError, globalSearch, setGlobalSearch, workspace } = useContext(WorkspaceContext);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: '', description: '' });
@@ -456,7 +460,8 @@ function ChannelsPage({ user }) {
     try {
       await api(editing ? `/channels/${editing._id}` : '/channels', {
         method: editing ? 'PUT' : 'POST',
-        body: JSON.stringify(form)
+        body: JSON.stringify(form),
+        workspaceId: workspace?._id
       });
       setEditing(null);
       setForm({ name: '', description: '' });
@@ -474,7 +479,7 @@ function ChannelsPage({ user }) {
   async function remove(channel) {
     if (!window.confirm(`¿Eliminar #${channel.name} y todos sus mensajes?`)) return;
     try {
-      await api(`/channels/${channel._id}`, { method: 'DELETE' });
+      await api(`/channels/${channel._id}`, { method: 'DELETE', workspaceId: workspace?._id });
       await refreshChannels();
     } catch (e) { setError(e.message); }
   }
@@ -509,7 +514,7 @@ function ChannelsPage({ user }) {
 function ChannelPage({ user }) {
   const { channelId } = useParams();
   const navigate = useNavigate();
-  const { globalSearch, setGlobalSearch, notify, focusGlobalSearch } = useContext(WorkspaceContext);
+  const { globalSearch, setGlobalSearch, notify, focusGlobalSearch, workspace } = useContext(WorkspaceContext);
   const [channel, setChannel] = useState(null);
   const [messages, setMessages] = useState([]);
   const [content, setContent] = useState('');
@@ -525,28 +530,28 @@ function ChannelPage({ user }) {
   async function load() {
     try {
       const [channelResult, messageResult] = await Promise.all([
-        api(`/channels/${channelId}`),
-        api(`/channels/${channelId}/messages`)
+        api(`/channels/${channelId}`, { workspaceId: workspace?._id }),
+        api(`/channels/${channelId}/messages`, { workspaceId: workspace?._id })
       ]);
       setChannel(channelResult.channel);
       setMessages(messageResult.messages);
       setError('');
     } catch (e) { setError(e.message); }
   }
-  useEffect(() => { setIsFavorite(false); load(); }, [channelId]);
+  useEffect(() => { setIsFavorite(false); load(); }, [channelId, workspace?._id]);
 
   async function send(event) {
     event.preventDefault();
     if (!content.trim()) return;
     try {
-      await api(`/channels/${channelId}/messages`, { method: 'POST', body: JSON.stringify({ content }) });
+      await api(`/channels/${channelId}/messages`, { method: 'POST', body: JSON.stringify({ content }), workspaceId: workspace?._id });
       setContent('');
       await load();
     } catch (e) { setError(e.message); }
   }
   async function saveMessage(id) {
     try {
-      await api(`/messages/${id}`, { method: 'PUT', body: JSON.stringify({ content: editingText }) });
+      await api(`/messages/${id}`, { method: 'PUT', body: JSON.stringify({ content: editingText }), workspaceId: workspace?._id });
       setEditingId('');
       await load();
     } catch (e) { setError(e.message); }
@@ -554,7 +559,7 @@ function ChannelPage({ user }) {
   async function deleteMessage(message) {
     if (!window.confirm('¿Eliminar este mensaje?')) return;
     try {
-      await api(`/messages/${message._id}`, { method: 'DELETE' });
+      await api(`/messages/${message._id}`, { method: 'DELETE', workspaceId: workspace?._id });
       await load();
     } catch (e) { setError(e.message); }
   }
@@ -615,8 +620,36 @@ function ChannelPage({ user }) {
   </main>;
 }
 
-function WorkspaceHome({ user, onOpenWorkspace }) {
+function WorkspaceHome({
+  user,
+  workspaces,
+  activeWorkspaceId,
+  workspacesReady,
+  workspaceError,
+  onOpenWorkspace,
+  onCreateWorkspace
+}) {
   const [notice, setNotice] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [createError, setCreateError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const activeWorkspace = workspaces.find((workspace) => workspace._id === activeWorkspaceId);
+
+  async function submitWorkspace(event) {
+    event.preventDefault();
+    setCreateError('');
+    setBusy(true);
+    try {
+      await onCreateWorkspace(workspaceName.trim());
+      setWorkspaceName('');
+      setCreating(false);
+    } catch (error) {
+      setCreateError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <main className="workspace-home">
@@ -632,7 +665,7 @@ function WorkspaceHome({ user, onOpenWorkspace }) {
           </div>
           <div className="workspace-home-nav-actions">
             <button type="button" className="workspace-home-sales" onClick={() => setNotice('La atención comercial no está disponible en esta versión.')}>Hablar con ventas</button>
-            <button type="button" className="workspace-home-create" onClick={onOpenWorkspace}>Crear un nuevo espacio de trabajo</button>
+            <button type="button" className="workspace-home-create" onClick={() => setCreating(true)}>Crear un nuevo espacio de trabajo</button>
           </div>
         </nav>
         {notice && <p className="workspace-home-notice" role="status">{notice}</p>}
@@ -650,34 +683,77 @@ function WorkspaceHome({ user, onOpenWorkspace }) {
             <section className="workspace-home-list-card" aria-label="Mis espacios de trabajo">
               <div className="workspace-home-tab">Espacios de trabajo</div>
               <div className="workspace-home-list-body">
-                <h3>Listo para iniciar</h3>
-                <button type="button" className="workspace-home-item" onClick={onOpenWorkspace}>
-                  <span className="workspace-home-item-mark" aria-hidden="true">S</span>
-                  <span className="workspace-home-item-copy">
-                    <strong>Mi espacio de trabajo</strong>
-                    <small>Canales y conversaciones del equipo</small>
-                  </span>
-                  <span className="workspace-home-item-arrow" aria-hidden="true">→</span>
+                <h3>{workspaces.length ? 'Tus espacios' : 'Todavía no tienes espacios'}</h3>
+                {workspaceError && <p className="workspace-home-error" role="alert">{workspaceError}</p>}
+                {!workspacesReady && <p className="workspace-home-empty">Cargando tus espacios…</p>}
+                {workspaces.map((workspace) => (
+                  <button
+                    type="button"
+                    className={`workspace-home-item${workspace._id === activeWorkspaceId ? ' is-active' : ''}`}
+                    key={workspace._id}
+                    onClick={() => onOpenWorkspace(workspace._id)}
+                  >
+                    <span className="workspace-home-item-mark" aria-hidden="true">{workspace.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="workspace-home-item-copy">
+                      <strong>{workspace.name}</strong>
+                      <small>{workspace.isDefault ? 'Canales y conversaciones existentes' : 'Espacio privado'}</small>
+                    </span>
+                    <span className="workspace-home-item-arrow" aria-hidden="true">→</span>
+                  </button>
+                ))}
+                <button type="button" className="workspace-home-add" onClick={() => setCreating((current) => !current)}>
+                  <span aria-hidden="true">＋</span>Agregar otro espacio de trabajo
                 </button>
               </div>
             </section>
           </div>
 
           <aside className="workspace-home-side-column" id="como-empezar">
-            <h2 className="workspace-home-section-title"><span className="workspace-home-side-icon" aria-hidden="true">✦</span> Tu espacio de trabajo</h2>
+            <h2 className="workspace-home-section-title"><span className="workspace-home-side-icon" aria-hidden="true">✦</span> {activeWorkspace?.name || 'Tu espacio de trabajo'}</h2>
             <article className="workspace-home-side-card">
-              <h3>Todo tu equipo, en un lugar.</h3>
-              <p>Retoma tus conversaciones y organiza el trabajo en canales.</p>
-              <button type="button" onClick={onOpenWorkspace}>Abrir espacio de trabajo</button>
+              <h3>Organiza cada equipo en su propio lugar.</h3>
+              <p>Los nuevos espacios empiezan vacíos y solo son visibles para quien los crea.</p>
+              <button type="button" onClick={() => activeWorkspace && onOpenWorkspace(activeWorkspace._id)}>Abrir espacio de trabajo</button>
             </article>
             <article className="workspace-home-side-card workspace-home-side-card-secondary">
               <h3>¿Por dónde empezar?</h3>
               <p>Explora los canales disponibles o crea uno para comenzar una conversación.</p>
-              <button type="button" onClick={onOpenWorkspace}>Explorar canales</button>
+              <button type="button" onClick={() => activeWorkspace && onOpenWorkspace(activeWorkspace._id)}>Explorar canales</button>
             </article>
           </aside>
         </div>
       </section>
+      {creating && (
+        <div className="workspace-create-overlay">
+          <section className="workspace-create-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-create-title">
+            <button
+              type="button"
+              className="workspace-create-close"
+              aria-label="Cerrar"
+              onClick={() => { setCreating(false); setCreateError(''); }}
+            >×</button>
+            <h2 id="workspace-create-title">Crear un espacio de trabajo</h2>
+            <p>Asigna un nombre para identificarlo en tu lista de espacios.</p>
+            <form className="workspace-home-create-form" onSubmit={submitWorkspace}>
+              <label htmlFor="new-workspace-name">Nombre del espacio</label>
+              <input
+                id="new-workspace-name"
+                autoFocus
+                required
+                minLength="2"
+                maxLength="80"
+                value={workspaceName}
+                onChange={(event) => setWorkspaceName(event.target.value)}
+              />
+              {createError && <p className="workspace-home-error" role="alert">{createError}</p>}
+              <div className="workspace-home-form-actions">
+                <button type="button" className="workspace-home-cancel" onClick={() => { setCreating(false); setCreateError(''); }}>Cancelar</button>
+                <button type="submit" className="workspace-home-submit" disabled={busy}>{busy ? 'Creando…' : 'Crear espacio'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
@@ -685,6 +761,10 @@ function WorkspaceHome({ user, onOpenWorkspace }) {
 export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [workspacesReady, setWorkspacesReady] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState('');
   const [recentChannelIds, setRecentChannelIds] = useState([]);
   const [recentSearches, setRecentSearches] = useState([]);
   const location = useLocation();
@@ -708,6 +788,63 @@ export default function App() {
       })
       .finally(() => setAuthReady(true));
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setWorkspaces([]);
+      setActiveWorkspaceId('');
+      setWorkspaceError('');
+      setWorkspacesReady(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setWorkspacesReady(false);
+    setWorkspaceError('');
+    api('/workspaces')
+      .then((result) => {
+        if (cancelled) return;
+        const availableWorkspaces = result.workspaces;
+        const selectedWorkspace = availableWorkspaces.find((workspace) => workspace._id === getWorkspaceId())
+          || availableWorkspaces.find((workspace) => workspace.isDefault)
+          || availableWorkspaces[0];
+        setWorkspaces(availableWorkspaces);
+        setActiveWorkspaceId(selectedWorkspace?._id || '');
+        setWorkspaceId(selectedWorkspace?._id || '');
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setWorkspaceError(error.message);
+        setWorkspaceId('');
+      })
+      .finally(() => {
+        if (!cancelled) setWorkspacesReady(true);
+      });
+
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  const activeWorkspace = workspaces.find((workspace) => workspace._id === activeWorkspaceId);
+
+  function openWorkspace(workspaceId) {
+    if (!workspaces.some((workspace) => workspace._id === workspaceId)) return;
+    setActiveWorkspaceId(workspaceId);
+    setWorkspaceId(workspaceId);
+    navigate('/channels');
+  }
+
+  async function createWorkspace(name) {
+    const result = await api('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+    const createdWorkspace = result.workspace;
+    setWorkspaces((current) => [...current, createdWorkspace]);
+    setActiveWorkspaceId(createdWorkspace._id);
+    setWorkspaceId(createdWorkspace._id);
+    navigate('/channels');
+  }
+
   function rememberSearch(query) {
     const search = query.trim();
     if (search.length < 2) return;
@@ -720,16 +857,25 @@ export default function App() {
   function logout() {
     clearToken();
     setUser(null);
+    setWorkspaces([]);
+    setActiveWorkspaceId('');
     navigate('/login');
   }
+
+  const protectedProps = {
+    authReady,
+    workspacesReady,
+    workspaceError,
+    activeWorkspaceId
+  };
 
   return <Routes>
     <Route path="/login" element={user ? <Navigate to="/" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
     <Route path="/register" element={user ? <Navigate to="/" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
     <Route path="/verify-email" element={<VerifyPage />} />
-    <Route path="/" element={<Protected authReady={authReady}><WorkspaceHome user={user} onOpenWorkspace={() => navigate('/channels')} /></Protected>} />
-    <Route path="/channels" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelsPage user={user} /></Shell></Protected>} />
-    <Route path="/channels/:channelId" element={<Protected authReady={authReady}><Shell user={user} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelPage user={user} /></Shell></Protected>} />
+    <Route path="/" element={<Protected {...protectedProps}><WorkspaceHome user={user} workspaces={workspaces} activeWorkspaceId={activeWorkspaceId} workspacesReady={workspacesReady} workspaceError={workspaceError} onOpenWorkspace={openWorkspace} onCreateWorkspace={createWorkspace} /></Protected>} />
+    <Route path="/channels" element={<Protected {...protectedProps}><Shell user={user} workspace={activeWorkspace} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelsPage user={user} /></Shell></Protected>} />
+    <Route path="/channels/:channelId" element={<Protected {...protectedProps}><Shell user={user} workspace={activeWorkspace} onLogout={logout} recentChannelIds={recentChannelIds} recentSearches={recentSearches} onRecordSearch={rememberSearch}><ChannelPage user={user} /></Shell></Protected>} />
     <Route path="*" element={<Navigate to={getToken() ? '/' : '/login'} replace />} />
   </Routes>;
 }

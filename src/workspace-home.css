@@ -210,6 +210,11 @@
   background: #efebf0;
 }
 
+.workspace-home-item.is-active {
+  outline: 2px solid #6f1d75;
+  background: #f3edf5;
+}
+
 .workspace-home-item-mark {
   display: grid;
   place-items: center;
@@ -246,6 +251,142 @@
   margin-left: auto;
   color: #1263a7;
   font-size: 28px;
+}
+
+.workspace-home-add {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 8px 4px;
+  border: 0;
+  color: #5b1761;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workspace-home-add span {
+  font-size: 21px;
+}
+
+.workspace-home-create-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid #e8e1eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.workspace-create-overlay {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(25, 16, 27, .58);
+}
+
+.workspace-create-dialog {
+  position: relative;
+  width: min(460px, 100%);
+  padding: 30px;
+  border-radius: 14px;
+  color: #1d1c1d;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .28);
+}
+
+.workspace-create-dialog h2 {
+  margin: 0;
+  padding-right: 28px;
+  font-size: 22px;
+}
+
+.workspace-create-dialog > p {
+  margin: 9px 0 0;
+  color: #6d6870;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.workspace-create-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 6px;
+  color: #605967;
+  background: transparent;
+  font-size: 25px;
+  cursor: pointer;
+}
+
+.workspace-create-close:hover {
+  background: #f3f0f4;
+}
+
+.workspace-home-create-form label {
+  color: #38313b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workspace-home-create-form input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid #c9c3cb;
+  border-radius: 6px;
+}
+
+.workspace-home-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-home-form-actions button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workspace-home-cancel {
+  border: 1px solid #d5ced7;
+  color: #363039;
+  background: #fff;
+}
+
+.workspace-home-submit {
+  border: 1px solid #5b1761;
+  color: #fff;
+  background: #5b1761;
+}
+
+.workspace-home-submit:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.workspace-home-error {
+  margin: 0;
+  color: #a32637;
+  font-size: 13px;
+}
+
+.workspace-home-empty {
+  color: #77717a;
+  font-size: 14px;
 }
 
 .workspace-home-side-icon {
